@@ -206,6 +206,7 @@ void init(OptionsMap& o) {
 #else
   o["EvalFile"]              << Option("<empty>", on_eval_file);
 #endif
+  o["EvalFileSource"]        << Option("<empty>", on_eval_file); // ChessZen patch (gaps A15)
   o["TsumeMode"]             << Option(false);
   o["VariantPath"]           << Option("<empty>", on_variant_path);
   o["usemillisec"]           << Option(true); // time unit for UCCI

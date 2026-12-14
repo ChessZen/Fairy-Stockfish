@@ -37,6 +37,12 @@
 #include "uci.h"
 #include "incbin/incbin.h"
 
+#if !defined(_WIN32)
+#include <fcntl.h>     // ChessZen patch: EvalFileSource
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
 
 // Macro to embed the default efficiently updatable neural network (NNUE) file
 // data in the engine binary (using incbin.h, by Dale Weiler).
@@ -109,6 +115,40 @@ namespace Eval {
     #else
     vector<string> dirs = { "<internal>" , "" , CommandLine::binaryDirectory };
     #endif
+
+#if !defined(_WIN32)
+    // ChessZen patch (gaps A15): "EvalFileSource" = "<file>|<offset>|<length>"
+    // reads the net from a range inside another file (the app's APK, where the
+    // net is stored uncompressed), so no extracted copy is needed. EvalFile
+    // still names the net, for the variant prefix check above.
+    string source = string(Options["EvalFileSource"]);
+    size_t bar1 = source.find('|'), bar2 = source.rfind('|');
+    if (eval_file_loaded != eval_file && bar1 != string::npos && bar2 > bar1)
+    {
+        long long offset = atoll(source.substr(bar1 + 1, bar2 - bar1 - 1).c_str());
+        long long length = atoll(source.substr(bar2 + 1).c_str());
+        int fd = open(source.substr(0, bar1).c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd >= 0 && offset >= 0 && length > 0)
+        {
+            long long base = offset - offset % sysconf(_SC_PAGESIZE);
+            size_t span = size_t(length + offset - base);
+            void* map = mmap(nullptr, span, PROT_READ, MAP_PRIVATE, fd, off_t(base));
+            if (map != MAP_FAILED)
+            {
+                class RangeBuffer : public basic_streambuf<char> {
+                    public: RangeBuffer(char* p, size_t n) { setg(p, p, p + n); }
+                };
+                RangeBuffer buffer(static_cast<char*>(map) + (offset - base), size_t(length));
+                istream stream(&buffer);
+                if (load_eval(eval_file, stream))
+                    eval_file_loaded = eval_file;
+                munmap(map, span);
+            }
+        }
+        if (fd >= 0)
+            close(fd);
+    }
+#endif
 
     for (string directory : dirs)
         if (eval_file_loaded != eval_file)
